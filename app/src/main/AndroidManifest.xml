@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Live wallpapers need the network to download covers and videos. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Signature permission declared by the music app. It is granted at install
+         time only when both apps are signed with the same key. -->
+    <uses-permission android:name="com.example.permission.TRACK" />
+
+    <!-- WorkManager uses a foreground service on Android 8-11 for expedited work. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <uses-feature
+        android:name="android.software.live_wallpaper"
+        android:required="true" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MusicVideoWallpaper"
+        android:usesCleartextTraffic="true">
+
+        <!-- WorkManager runs expedited downloads in this service on Android 8-11. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The system binds to this service. It renders both home and lock screen
+             instances when the phone and launcher allow a lock screen live wallpaper. -->
+        <service
+            android:name=".wallpaper.VideoWallpaperService"
+            android:exported="true"
+            android:label="@string/wallpaper_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+
+        <!-- Only apps that hold com.example.permission.TRACK can send tracks. -->
+        <receiver
+            android:name=".track.TrackReceiver"
+            android:exported="true"
+            android:permission="com.example.permission.TRACK">
+            <intent-filter>
+                <action android:name="com.example.TRACK" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

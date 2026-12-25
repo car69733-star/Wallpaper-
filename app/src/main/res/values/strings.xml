@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Music Video Wallpaper</string>
+    <string name="wallpaper_label">Music Video Wallpaper</string>
+    <string name="wallpaper_description">Looping muted video with cover fallback. Updates when your music app changes track.</string>
+    <string name="wallpaper_waiting">Waiting for a track</string>
+    <string name="wallpaper_waiting_hint">Play a song in your music app</string>
+
+    <string name="app_subtitle">Your music app sends a cover and a video. They play as your live wallpaper.</string>
+    <string name="preview_content_description">Current track cover</string>
+    <string name="preview_waiting">Waiting for a track</string>
+    <string name="preview_loading">Loading cover</string>
+    <string name="preview_unavailable">Cover unavailable</string>
+    <string name="badge_video">VIDEO</string>
+    <string name="badge_cover">COVER</string>
+    <string name="badge_waiting">WAITING</string>
+
+    <string name="status_card_label">LAST UPDATE</string>
+    <string name="status_idle_title">Waiting for a track</string>
+    <string name="status_idle_message">Play a song in your music app. This app receives the cover and video when the music app sends them.</string>
+    <string name="status_pending_title">Preparing the update</string>
+    <string name="status_pending_message">The new track is queued for download.</string>
+    <string name="status_downloading_title">Downloading the new track</string>
+    <string name="status_downloading_message">Saving the video and cover. The wallpaper updates when both are ready.</string>
+    <string name="status_ready_video_title">Video wallpaper ready</string>
+    <string name="status_ready_cover_title">Cover wallpaper ready</string>
+    <string name="status_error_title">Update failed</string>
+    <string name="status_time">Last update: %1$s</string>
+
+    <string name="permission_granted">Music app permission: granted</string>
+    <string name="permission_denied">Music app permission: not granted</string>
+    <string name="permission_granted_detail">Your music app can send tracks to this app.</string>
+    <string name="permission_denied_detail">Both apps must be signed with the same key and installed. Install or update both apps, then open this screen again. This permission has no pop-up.</string>
+
+    <string name="choose_wallpaper">Open wallpaper picker</string>
+    <string name="lock_screen_label">HOME AND LOCK SCREEN</string>
+    <string name="lock_screen_info">Tap the button above and pick Music Video Wallpaper. On phones that allow a lock screen live wallpaper, choose Home and lock screen, or set the lock screen in the phone wallpaper settings. Some phones allow it only on the home screen.</string>
+    <string name="no_wallpaper_picker">This phone did not open a wallpaper picker. Open the phone wallpaper settings and choose Live Wallpaper.</string>
+
+    <string name="status_enqueue_failed">Could not start the download. Try again.</string>
+    <string name="track_ready_video">New video and cover saved. The wallpaper updates now.</string>
+    <string name="track_ready_cover">No video URL was sent. The new cover shows now.</string>
+    <string name="track_video_failed">Video could not be saved (%1$s). Showing the cover instead.</string>
+    <string name="track_download_failed">Cover could not be saved (%1$s). The previous wallpaper was kept.</string>
+    <string name="track_missing_cover">The broadcast did not include a cover URL. The previous wallpaper was kept.</string>
+    <string name="status_error_default">The update failed. Try again.</string>
+    <string name="track_unexpected_error">The update failed: %1$s</string>
+    <string name="track_video_invalid">The video URL did not return a supported video file. Showing the cover instead.</string>
+
+    <string name="download_channel_name">Track downloads</string>
+    <string name="download_channel_description">Shows a download in progress on Android 8 to 11.</string>
+    <string name="download_notification_title">Updating wallpaper</string>
+    <string name="download_notification_text">Downloading the new track</string>
+</resources>

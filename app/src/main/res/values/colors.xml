@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="screen_background">#F4F5FA</color>
+    <color name="card_background">#FFFFFF</color>
+    <color name="border">#E4E7F0</color>
+    <color name="divider">#E8EAF0</color>
+    <color name="ink">#151827</color>
+    <color name="secondary">#596174</color>
+    <color name="accent">#4F46E5</color>
+    <color name="accent_dark">#3730A3</color>
+    <color name="accent_soft">#EEF2FF</color>
+    <color name="accent_border">#C7D2FE</color>
+    <color name="preview_background">#111625</color>
+    <color name="success">#15803D</color>
+    <color name="error">#B91C1C</color>
+    <color name="badge_cover_text">#3730A3</color>
+    <color name="badge_cover_background">#E0E7FF</color>
+    <color name="badge_waiting_text">#4B5563</color>
+    <color name="badge_waiting_background">#E5E7EB</color>
+    <color name="icon_background">#4F46E5</color>
+    <color name="transparent">#00000000</color>
+</resources>

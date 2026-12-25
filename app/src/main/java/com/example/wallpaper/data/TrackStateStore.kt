@@ -24,6 +24,7 @@ data class TrackState(
     val lastBroadcastAt: Long = 0L,
     val broadcastVideoUrl: String = "",
     val broadcastCoverUrl: String = "",
+    val rejectedUrls: String = "",
     val playerState: String = "",
     val playerError: String = "",
 ) {
@@ -56,6 +57,7 @@ class TrackStateStore(context: Context) {
         lastBroadcastAt = prefs.getLong(KEY_LAST_BROADCAST_AT, 0L),
         broadcastVideoUrl = prefs.getString(KEY_BROADCAST_VIDEO_URL, "").orEmpty(),
         broadcastCoverUrl = prefs.getString(KEY_BROADCAST_COVER_URL, "").orEmpty(),
+        rejectedUrls = prefs.getString(KEY_REJECTED_URLS, "").orEmpty(),
         playerState = prefs.getString(KEY_PLAYER_STATE, "").orEmpty(),
         playerError = prefs.getString(KEY_PLAYER_ERROR, "").orEmpty(),
     )
@@ -84,10 +86,22 @@ class TrackStateStore(context: Context) {
                 .putLong(KEY_UPDATED_AT, now)
                 .putString(KEY_BROADCAST_VIDEO_URL, url)
                 .putString(KEY_BROADCAST_COVER_URL, cover)
+                .putString(KEY_REJECTED_URLS, "")
             if (isBroadcast) {
                 editor.putLong(KEY_LAST_BROADCAST_AT, now)
             }
             editor.apply()
+        }
+    }
+
+    /** Records a URL that failed the HTTPS or domain check for the current request. */
+    fun setRejectedUrls(requestId: String, text: String): Boolean {
+        synchronized(LOCK) {
+            if (prefs.getString(KEY_REQUEST_ID, "") != requestId) return false
+            prefs.edit()
+                .putString(KEY_REJECTED_URLS, text)
+                .apply()
+            return true
         }
     }
 
@@ -181,6 +195,7 @@ class TrackStateStore(context: Context) {
         const val KEY_LAST_BROADCAST_AT = "last_broadcast_at"
         const val KEY_BROADCAST_VIDEO_URL = "broadcast_video_url"
         const val KEY_BROADCAST_COVER_URL = "broadcast_cover_url"
+        const val KEY_REJECTED_URLS = "rejected_urls"
         const val KEY_PLAYER_STATE = "player_state"
         const val KEY_PLAYER_ERROR = "player_error"
         const val KEY_PLAYER_UPDATED_AT = "player_updated_at"

@@ -27,11 +27,6 @@
     <string name="status_error_title">Update failed</string>
     <string name="status_time">Last update: %1$s</string>
 
-    <string name="permission_granted">Music app permission: granted</string>
-    <string name="permission_denied">Music app permission: not granted</string>
-    <string name="permission_granted_detail">Your music app can send tracks to this app.</string>
-    <string name="permission_denied_detail">Both apps must be signed with the same key and installed. Install or update both apps, then open this screen again. This permission has no pop-up.</string>
-
     <string name="choose_wallpaper">Set wallpaper</string>
     <string name="test_video">Test video</string>
     <string name="test_video_queued">Test video queued. The cover and video download now.</string>
@@ -43,6 +38,7 @@
     <string name="diag_last_broadcast">Last broadcast: %1$s</string>
     <string name="diag_video_url">Video URL: %1$s</string>
     <string name="diag_cover_url">Cover URL: %1$s</string>
+    <string name="diag_rejected_urls">Rejected URLs: %1$s</string>
     <string name="diag_player_state">Player state: %1$s</string>
     <string name="diag_last_error">Last error: %1$s</string>
     <string name="none">None</string>
@@ -55,6 +51,8 @@
     <string name="track_video_failed">Video could not be saved (%1$s). Showing the cover instead.</string>
     <string name="track_download_failed">Cover could not be saved (%1$s). The previous wallpaper was kept.</string>
     <string name="track_missing_cover">The broadcast did not include a cover URL. The previous wallpaper was kept.</string>
+    <string name="track_cover_rejected">Cover URL was rejected (%1$s). The previous wallpaper was kept.</string>
+    <string name="track_video_rejected">Video URL was rejected (%1$s). Showing the cover instead.</string>
     <string name="status_error_default">The update failed. Try again.</string>
     <string name="track_unexpected_error">The update failed: %1$s</string>
     <string name="track_video_invalid">The video URL did not return a supported video file. Showing the cover instead.</string>

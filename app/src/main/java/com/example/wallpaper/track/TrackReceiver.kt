@@ -8,8 +8,9 @@ import android.util.Log
 /**
  * Receives com.example.TRACK from the music app.
  *
- * The receiver is protected by the signature permission in the manifest. It validates
- * the extras and hands the download to WorkManager, because a receiver must return fast.
+ * The receiver is exported so BitChord can send tracks. It reads the extras and hands the
+ * download to WorkManager, because a receiver must return fast. URL checks happen in the
+ * updater before any download.
  */
 class TrackReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

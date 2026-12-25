@@ -30,6 +30,7 @@ class MediaDownloaderTest {
         connectTimeoutMs = 2000,
         readTimeoutMs = 2000,
         requireHttps = false,
+        allowedHosts = null,
     )
 
     @Before
@@ -114,6 +115,57 @@ class MediaDownloaderTest {
     }
 
     @Test
+    fun `disallowed domain is rejected before any connection`() = runBlocking {
+        val target = File(tempFolder.root, "strict.media")
+        val strictDownloader = MediaDownloader(connectTimeoutMs = 2000, readTimeoutMs = 2000)
+
+        val result = strictDownloader.download("https://example.com/video.mp4", target, maxBytes = 1024)
+
+        assertTrue(result is DownloadResult.Failure)
+        assertEquals(
+            "domain is not allowed: example.com",
+            (result as DownloadResult.Failure).reason,
+        )
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun `redirect to a disallowed domain is rejected`() = runBlocking {
+        val target = File(tempFolder.root, "bad-redirect.media")
+        val hostLimited = MediaDownloader(
+            connectTimeoutMs = 2000,
+            readTimeoutMs = 2000,
+            requireHttps = false,
+            allowedHosts = setOf("127.0.0.1"),
+        )
+
+        val result = hostLimited.download("$baseUrl/redirect-other-host", target, maxBytes = 1024)
+
+        assertTrue(result is DownloadResult.Failure)
+        assertEquals(
+            "domain is not allowed: localhost",
+            (result as DownloadResult.Failure).reason,
+        )
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun `redirect on an allowed domain is followed`() = runBlocking {
+        val target = File(tempFolder.root, "allowed-redirect.media")
+        val hostLimited = MediaDownloader(
+            connectTimeoutMs = 2000,
+            readTimeoutMs = 2000,
+            requireHttps = false,
+            allowedHosts = setOf("127.0.0.1"),
+        )
+
+        val result = hostLimited.download("$baseUrl/redirect", target, maxBytes = 1024)
+
+        assertTrue(result is DownloadResult.Success)
+        assertEquals("hello video", target.readText())
+    }
+
+    @Test
     fun `non HTTP schemes are rejected`() = runBlocking {
         val target = File(tempFolder.root, "local.media")
 
@@ -170,6 +222,8 @@ class MediaDownloaderTest {
                 when (path) {
                     "/ok" -> respond(output, "200 OK", "hello video".toByteArray())
                     "/redirect" -> redirect(output, "/ok")
+                    "/redirect-other-host" ->
+                        redirect(output, "http://localhost:$port/ok")
                     "/loop" -> redirect(output, "/loop")
                     "/missing" -> respond(output, "404 Not Found", ByteArray(0))
                     "/large" -> respond(output, "200 OK", ByteArray(1024) { 7 })

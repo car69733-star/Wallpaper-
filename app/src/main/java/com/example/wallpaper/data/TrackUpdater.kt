@@ -13,6 +13,10 @@ import java.io.File
 /**
  * Downloads a cover and (when present) a video, validates them, and commits both at once.
  *
+ * URLs must be HTTPS and use an allowed host from [allowedHosts]. A null [allowedHosts]
+ * disables the domain check (used by the built-in test video). Redirects are checked again
+ * by [MediaDownloader] for every hop.
+ *
  * Direct video files are downloaded and cached. HLS playlists (.m3u8) are not downloaded
  * as one file; their HTTPS URL is saved and streamed by ExoPlayer with a segment cache.
  *
@@ -21,11 +25,13 @@ import java.io.File
  */
 class TrackUpdater(
     private val context: Context,
-    private val downloader: MediaDownloader = MediaDownloader(),
+    private val allowedHosts: Set<String>? = MediaUrl.ALLOWED_HOSTS,
     private val store: TrackStateStore = TrackStateStore(context),
     private val cache: VideoCache = VideoCache(File(context.cacheDir, VIDEO_DIR)),
     private val coverDirectory: File = File(context.filesDir, COVER_DIR),
 ) {
+    private val downloader = MediaDownloader(allowedHosts = allowedHosts)
+
     suspend fun update(requestId: String, rawUrl: String, rawCover: String) {
         val url = rawUrl.trim()
         val coverUrl = rawCover.trim()
@@ -37,13 +43,29 @@ class TrackUpdater(
             return
         }
 
+        val coverRejection = validateUrl(coverUrl)
+        if (coverRejection != null) {
+            store.setRejectedUrls(requestId, rejectedLine("cover", coverUrl, coverRejection))
+            store.markError(requestId, context.getString(R.string.track_cover_rejected, coverRejection))
+            return
+        }
+
+        val videoRejection = if (url.isEmpty()) null else validateUrl(url)
+        if (videoRejection != null) {
+            store.setRejectedUrls(requestId, rejectedLine("video", url, videoRejection))
+        }
+
         var newCoverFile: File? = null
         var committed = false
 
         try {
             val (coverOutcome, videoOutcome) = coroutineScope {
                 val cover = async { downloadCover(requestId, coverUrl) }
-                val video = if (url.isEmpty()) null else async { resolveVideo(url) }
+                val video = if (url.isEmpty() || videoRejection != null) {
+                    null
+                } else {
+                    async { resolveVideo(url) }
+                }
                 cover.await() to video?.await()
             }
 
@@ -66,6 +88,11 @@ class TrackUpdater(
             val message: String
 
             when {
+                videoRejection != null -> {
+                    activeUrl = ""
+                    activeVideoPath = null
+                    message = context.getString(R.string.track_video_rejected, videoRejection)
+                }
                 url.isEmpty() -> {
                     activeUrl = ""
                     activeVideoPath = null
@@ -126,6 +153,26 @@ class TrackUpdater(
         }
     }
 
+    /** Returns a reason when [url] is not an allowed HTTPS URL, or null when it is valid. */
+    private fun validateUrl(url: String): String? {
+        if (!MediaUrl.isHttps(url)) {
+            val scheme = url.substringBefore("://", missingDelimiterValue = "").lowercase()
+            return when {
+                scheme.isEmpty() -> "invalid URL"
+                scheme != "https" -> "only HTTPS is supported"
+                else -> "URL has no host"
+            }
+        }
+        if (allowedHosts != null && !MediaUrl.isAllowed(url, allowedHosts)) {
+            val host = MediaUrl.hostOf(url).orEmpty()
+            return "domain is not allowed: $host"
+        }
+        return null
+    }
+
+    private fun rejectedLine(kind: String, url: String, reason: String): String =
+        "$kind $url ($reason)"
+
     private suspend fun downloadCover(requestId: String, coverUrl: String): CoverOutcome {
         val target = File(coverDirectory, "$requestId.img")
         return when (val result = downloader.download(coverUrl, target, MAX_COVER_BYTES)) {
@@ -143,13 +190,8 @@ class TrackUpdater(
     }
 
     private suspend fun resolveVideo(url: String): VideoOutcome {
-        if (MediaUrl.isHls(url)) {
-            return if (MediaUrl.isHttps(url)) {
-                VideoOutcome.Success(file = null)
-            } else {
-                VideoOutcome.Failure(reason = "only HTTPS is supported")
-            }
-        }
+        // The URL was already checked by validateUrl.
+        if (MediaUrl.isHls(url)) return VideoOutcome.Success(file = null)
         return downloadVideo(url)
     }
 

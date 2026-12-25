@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.text.format.DateUtils
@@ -22,7 +21,6 @@ import androidx.lifecycle.lifecycleScope
 import com.example.wallpaper.data.SyncState
 import com.example.wallpaper.data.TrackStateStore
 import com.example.wallpaper.databinding.ActivityMainBinding
-import com.example.wallpaper.track.TrackContract
 import com.example.wallpaper.track.TrackUpdateScheduler
 import com.example.wallpaper.util.CoverBitmapLoader
 import kotlinx.coroutines.Dispatchers
@@ -77,13 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         store.addListener(prefsListener)
-        refreshPermission()
         refreshUi()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshPermission()
     }
 
     override fun onStop() {
@@ -92,21 +84,6 @@ class MainActivity : ComponentActivity() {
         previewJob = null
         previewReady = false
         super.onStop()
-    }
-
-    private fun refreshPermission() {
-        val granted = checkSelfPermission(TrackContract.PERMISSION_TRACK) ==
-            PackageManager.PERMISSION_GRANTED
-
-        if (granted) {
-            binding.permissionText.setText(R.string.permission_granted)
-            binding.permissionText.setTextColor(ContextCompat.getColor(this, R.color.success))
-            binding.permissionDetail.setText(R.string.permission_granted_detail)
-        } else {
-            binding.permissionText.setText(R.string.permission_denied)
-            binding.permissionText.setTextColor(ContextCompat.getColor(this, R.color.error))
-            binding.permissionDetail.setText(R.string.permission_denied_detail)
-        }
     }
 
     private fun refreshUi() {
@@ -165,6 +142,7 @@ class MainActivity : ComponentActivity() {
 
         val videoUrl = state.broadcastVideoUrl.ifBlank { state.videoUrl }.ifBlank { none }
         val coverUrl = state.broadcastCoverUrl.ifBlank { state.coverUrl }.ifBlank { none }
+        val rejectedUrls = state.rejectedUrls.ifBlank { none }
         val playerState = state.playerState.ifBlank { getString(R.string.player_waiting) }
         val lastError = state.playerError.ifBlank {
             if (state.syncState == SyncState.ERROR) state.syncMessage else ""
@@ -174,6 +152,7 @@ class MainActivity : ComponentActivity() {
             getString(R.string.diag_last_broadcast, formatTime(state.lastBroadcastAt)),
             getString(R.string.diag_video_url, videoUrl),
             getString(R.string.diag_cover_url, coverUrl),
+            getString(R.string.diag_rejected_urls, rejectedUrls),
             getString(R.string.diag_player_state, playerState),
             getString(R.string.diag_last_error, lastError),
         ).joinToString("\n")

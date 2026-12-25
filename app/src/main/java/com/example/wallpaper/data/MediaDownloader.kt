@@ -25,12 +25,16 @@ sealed interface DownloadResult {
  * response is received, so a partial download never replaces a valid file.
  *
  * [requireHttps] is true in the app. Tests set it to false to use a local HTTP server.
+ *
+ * [allowedHosts] limits the host of the URL and of every redirect target. A null value
+ * disables the domain check (used by the built-in test video and by local tests).
  */
 class MediaDownloader(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 15_000,
     private val maxRedirects: Int = 5,
     private val requireHttps: Boolean = true,
+    private val allowedHosts: Set<String>? = MediaUrl.ALLOWED_HOSTS,
 ) {
     suspend fun download(rawUrl: String, target: File, maxBytes: Long): DownloadResult =
         withContext(Dispatchers.IO) {
@@ -153,6 +157,10 @@ class MediaDownloader(
             if (scheme != "http" && scheme != "https") return "only HTTP and HTTPS are supported"
         }
         if (uri.host.isNullOrBlank()) return "URL has no host"
+        if (allowedHosts != null && !MediaUrl.isHostAllowed(url, allowedHosts)) {
+            val host = MediaUrl.hostOf(url).orEmpty()
+            return "domain is not allowed: $host"
+        }
         return null
     }
 

@@ -14,7 +14,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -22,6 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import com.example.wallpaper.R
+import com.example.wallpaper.data.AllowedHttpsDataSource
 import com.example.wallpaper.data.MediaUrl
 import com.example.wallpaper.data.TrackStateStore
 import com.example.wallpaper.util.CoverBitmapLoader
@@ -200,7 +200,7 @@ class VideoWallpaperService : WallpaperService() {
                     drawCoverFrame()
                     startVideo(state.version, videoFile, hlsUrl = null)
                 }
-                MediaUrl.isHls(state.videoUrl) && MediaUrl.isHttps(state.videoUrl) -> {
+                MediaUrl.isHls(state.videoUrl) && MediaUrl.isAllowed(state.videoUrl) -> {
                     drawCoverFrame()
                     startVideo(state.version, localFile = null, hlsUrl = state.videoUrl)
                 }
@@ -298,10 +298,9 @@ class VideoWallpaperService : WallpaperService() {
         }
 
         private fun buildHlsSource(url: String): MediaSource {
-            val upstream = DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(false)
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(15_000)
+            // The data source follows redirects itself and checks every URL and redirect
+            // against the HTTPS and domain rules.
+            val upstream = AllowedHttpsDataSource.Factory()
             val cacheFactory = CacheDataSource.Factory()
                 .setCache(getHlsCache())
                 .setUpstreamDataSourceFactory(upstream)

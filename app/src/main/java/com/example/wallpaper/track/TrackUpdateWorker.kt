@@ -10,6 +10,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.example.wallpaper.R
+import com.example.wallpaper.data.MediaUrl
 import com.example.wallpaper.data.TrackStateStore
 import com.example.wallpaper.data.TrackUpdater
 import kotlinx.coroutines.CancellationException
@@ -32,8 +33,14 @@ class TrackUpdateWorker(
         val url = inputData.getString(TrackUpdateScheduler.KEY_URL).orEmpty()
         val cover = inputData.getString(TrackUpdateScheduler.KEY_COVER).orEmpty()
 
+        // Broadcasts from BitChord must use the allowed HTTPS domains. The built-in
+        // Test video button uses its own public sample hosts, so it skips the domain check.
+        val isBroadcast = inputData.getBoolean(TrackUpdateScheduler.KEY_IS_BROADCAST, true)
+        val allowedHosts = if (isBroadcast) MediaUrl.ALLOWED_HOSTS else null
+
         return try {
-            TrackUpdater(applicationContext).update(requestId, rawUrl = url, rawCover = cover)
+            TrackUpdater(applicationContext, allowedHosts = allowedHosts)
+                .update(requestId, rawUrl = url, rawCover = cover)
             Result.success()
         } catch (e: CancellationException) {
             throw e

@@ -118,32 +118,6 @@
                 android:textColor="@color/secondary"
                 android:textSize="14sp" />
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="14dp"
-                android:layout_marginBottom="14dp"
-                android:background="@color/divider" />
-
-            <TextView
-                android:id="@+id/permissionText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:text="@string/permission_denied"
-                android:textColor="@color/error"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/permissionDetail"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="2dp"
-                android:text="@string/permission_denied_detail"
-                android:textColor="@color/secondary"
-                android:textSize="13sp" />
         </LinearLayout>
 
         <Button

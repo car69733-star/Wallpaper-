@@ -43,16 +43,25 @@ class TrackUpdater(
             return
         }
 
+        val rejected = mutableListOf<String>()
+
         val coverRejection = validateUrl(coverUrl)
         if (coverRejection != null) {
-            store.setRejectedUrls(requestId, rejectedLine("cover", coverUrl, coverRejection))
-            store.markError(requestId, context.getString(R.string.track_cover_rejected, coverRejection))
-            return
+            rejected += rejectedLine("cover", coverUrl, coverRejection)
         }
 
         val videoRejection = if (url.isEmpty()) null else validateUrl(url)
         if (videoRejection != null) {
-            store.setRejectedUrls(requestId, rejectedLine("video", url, videoRejection))
+            rejected += rejectedLine("video", url, videoRejection)
+        }
+
+        if (rejected.isNotEmpty()) {
+            store.setRejectedUrls(requestId, rejected.joinToString("\n"))
+        }
+
+        if (coverRejection != null) {
+            store.markError(requestId, context.getString(R.string.track_cover_rejected, coverRejection))
+            return
         }
 
         var newCoverFile: File? = null
@@ -64,7 +73,7 @@ class TrackUpdater(
                 val video = if (url.isEmpty() || videoRejection != null) {
                     null
                 } else {
-                    async { resolveVideo(url) }
+                    async { resolveVideo(requestId, url) }
                 }
                 cover.await() to video?.await()
             }
@@ -173,10 +182,31 @@ class TrackUpdater(
     private fun rejectedLine(kind: String, url: String, reason: String): String =
         "$kind $url ($reason)"
 
+    /** True when a download failure came from the HTTPS or domain check. */
+    private fun isRejectionReason(reason: String): Boolean =
+        reason.startsWith("domain is not allowed") ||
+            reason == "only HTTPS is supported" ||
+            reason == "URL has no host" ||
+            reason == "invalid URL"
+
+    /** Adds a rejected URL (for example a redirect target) to the diagnostics list. */
+    private fun recordRejected(requestId: String, kind: String, url: String, reason: String) {
+        val line = rejectedLine(kind, url, reason)
+        val existing = store.read().rejectedUrls
+        if (existing.lines().any { it == line }) return
+        val next = if (existing.isBlank()) line else "$existing\n$line"
+        store.setRejectedUrls(requestId, next)
+    }
+
     private suspend fun downloadCover(requestId: String, coverUrl: String): CoverOutcome {
         val target = File(coverDirectory, "$requestId.img")
         return when (val result = downloader.download(coverUrl, target, MAX_COVER_BYTES)) {
-            is DownloadResult.Failure -> CoverOutcome.Failure(result.reason)
+            is DownloadResult.Failure -> {
+                if (isRejectionReason(result.reason)) {
+                    recordRejected(requestId, "cover", coverUrl, result.reason)
+                }
+                CoverOutcome.Failure(result.reason)
+            }
             is DownloadResult.Success -> {
                 val valid = withContext(Dispatchers.IO) { isValidImage(result.file) }
                 if (valid) {
@@ -189,13 +219,13 @@ class TrackUpdater(
         }
     }
 
-    private suspend fun resolveVideo(url: String): VideoOutcome {
+    private suspend fun resolveVideo(requestId: String, url: String): VideoOutcome {
         // The URL was already checked by validateUrl.
         if (MediaUrl.isHls(url)) return VideoOutcome.Success(file = null)
-        return downloadVideo(url)
+        return downloadVideo(requestId, url)
     }
 
-    private suspend fun downloadVideo(url: String): VideoOutcome {
+    private suspend fun downloadVideo(requestId: String, url: String): VideoOutcome {
         val target = cache.fileFor(url)
 
         if (target.isFile && target.length() > 0L) {
@@ -205,7 +235,12 @@ class TrackUpdater(
         }
 
         return when (val result = downloader.download(url, target, VideoCachePolicy.MAX_BYTES)) {
-            is DownloadResult.Failure -> VideoOutcome.Failure(result.reason, invalidFormat = false)
+            is DownloadResult.Failure -> {
+                if (isRejectionReason(result.reason)) {
+                    recordRejected(requestId, "video", url, result.reason)
+                }
+                VideoOutcome.Failure(result.reason, invalidFormat = false)
+            }
             is DownloadResult.Success -> {
                 val valid = withContext(Dispatchers.IO) { isPlayableVideo(result.file) }
                 if (valid) {

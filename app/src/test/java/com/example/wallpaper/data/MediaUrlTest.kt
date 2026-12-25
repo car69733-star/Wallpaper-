@@ -17,13 +17,13 @@ class MediaUrlTest {
     }
 
     @Test
-    fun `only HTTPS URLs on youtu be are allowed`() {
-        assertTrue(MediaUrl.isAllowed("https://youtu.be/IJeSR-LJBnk"))
-        assertTrue(MediaUrl.isAllowed("https://YOUTU.BE./video.mp4"))
-        assertFalse(MediaUrl.isAllowed("http://youtu.be/video.mp4"))
-        assertFalse(MediaUrl.isAllowed("https://www.youtu.be/video.mp4"))
-        assertFalse(MediaUrl.isAllowed("https://youtube.com/watch?v=abc"))
-        assertFalse(MediaUrl.isAllowed("https://youtu.be.example.com/video.mp4"))
+    fun `only HTTPS URLs on allowed hosts are accepted`() {
+        assertTrue(MediaUrl.isAllowed("https://resources.tidal.com/video.mp4"))
+        assertTrue(MediaUrl.isAllowed("https://I.YTIMG.COM./cover.jpg"))
+        assertFalse(MediaUrl.isAllowed("http://resources.tidal.com/video.mp4"))
+        assertFalse(MediaUrl.isAllowed("https://www.resources.tidal.com/video.mp4"))
+        assertFalse(MediaUrl.isAllowed("https://community-canvaz.scdn.co/video.mp4"))
+        assertFalse(MediaUrl.isAllowed("https://scdn.co/video.mp4"))
         assertFalse(MediaUrl.isAllowed("https://example.com/video.mp4"))
         assertFalse(MediaUrl.isAllowed("file:///sdcard/video.mp4"))
         assertFalse(MediaUrl.isAllowed(""))
@@ -31,7 +31,7 @@ class MediaUrlTest {
 
     @Test
     fun `host lookup returns the normalized host`() {
-        assertEquals("youtu.be", MediaUrl.hostOf("https://YOUTU.BE./abc"))
+        assertEquals("i.ytimg.com", MediaUrl.hostOf("https://I.YTIMG.COM./abc"))
         assertEquals("example.com", MediaUrl.hostOf("https://example.com/video.mp4"))
         assertEquals(null, MediaUrl.hostOf("not a url"))
     }

@@ -5,7 +5,14 @@ import java.net.URI
 /** Checks media URLs before the app downloads or streams them. */
 object MediaUrl {
     /** Domains that may serve BitChord video and cover URLs. */
-    val ALLOWED_HOSTS: Set<String> = setOf("youtu.be")
+    val ALLOWED_HOSTS: Set<String> = setOf(
+        "resources.tidal.com",
+        "canvaz.scdn.co",
+        "mvod.itunes.apple.com",
+        "i.ytimg.com",
+        "lh3.googleusercontent.com",
+        "yt3.googleusercontent.com",
+    )
 
     /** True when the URL is an absolute HTTPS URL with a host. */
     fun isHttps(url: String): Boolean {

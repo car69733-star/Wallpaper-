@@ -13,6 +13,9 @@ import java.io.File
 /**
  * Downloads a cover and (when present) a video, validates them, and commits both at once.
  *
+ * Direct video files are downloaded and cached. HLS playlists (.m3u8) are not downloaded
+ * as one file; their HTTPS URL is saved and streamed by ExoPlayer with a segment cache.
+ *
  * The previous wallpaper stays active until the new files are complete. If the video is
  * missing or fails, the new cover is committed and the wallpaper shows that cover.
  */
@@ -40,7 +43,7 @@ class TrackUpdater(
         try {
             val (coverOutcome, videoOutcome) = coroutineScope {
                 val cover = async { downloadCover(requestId, coverUrl) }
-                val video = if (url.isEmpty()) null else async { downloadVideo(url) }
+                val video = if (url.isEmpty()) null else async { resolveVideo(url) }
                 cover.await() to video?.await()
             }
 
@@ -78,9 +81,15 @@ class TrackUpdater(
                     activeVideoPath = null
                     message = context.getString(R.string.track_video_failed, videoOutcome.reason)
                 }
+                videoOutcome is VideoOutcome.Success && videoOutcome.file == null -> {
+                    // HLS stream: keep the HTTPS URL and let ExoPlayer stream and cache segments.
+                    activeUrl = url
+                    activeVideoPath = null
+                    message = context.getString(R.string.track_ready_hls)
+                }
                 videoOutcome is VideoOutcome.Success -> {
                     activeUrl = url
-                    activeVideoPath = videoOutcome.file.absolutePath
+                    activeVideoPath = videoOutcome.file?.absolutePath
                     message = context.getString(R.string.track_ready_video)
                 }
                 else -> {
@@ -93,6 +102,7 @@ class TrackUpdater(
             committed = store.commitTrack(
                 requestId = requestId,
                 coverPath = coverFile.absolutePath,
+                coverUrl = coverUrl,
                 videoUrl = activeUrl,
                 videoPath = activeVideoPath,
                 message = message,
@@ -130,6 +140,17 @@ class TrackUpdater(
                 }
             }
         }
+    }
+
+    private suspend fun resolveVideo(url: String): VideoOutcome {
+        if (MediaUrl.isHls(url)) {
+            return if (MediaUrl.isHttps(url)) {
+                VideoOutcome.Success(file = null)
+            } else {
+                VideoOutcome.Failure(reason = "only HTTPS is supported")
+            }
+        }
+        return downloadVideo(url)
     }
 
     private suspend fun downloadVideo(url: String): VideoOutcome {
@@ -185,7 +206,8 @@ class TrackUpdater(
     }
 
     private sealed interface VideoOutcome {
-        data class Success(val file: File) : VideoOutcome
+        /** A null [file] means an HLS stream URL, not a downloaded file. */
+        data class Success(val file: File?) : VideoOutcome
         data class Failure(val reason: String, val invalidFormat: Boolean = false) : VideoOutcome
     }
 

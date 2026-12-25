@@ -32,13 +32,25 @@
     <string name="permission_granted_detail">Your music app can send tracks to this app.</string>
     <string name="permission_denied_detail">Both apps must be signed with the same key and installed. Install or update both apps, then open this screen again. This permission has no pop-up.</string>
 
-    <string name="choose_wallpaper">Open wallpaper picker</string>
+    <string name="choose_wallpaper">Set wallpaper</string>
+    <string name="test_video">Test video</string>
+    <string name="test_video_queued">Test video queued. The cover and video download now.</string>
     <string name="lock_screen_label">HOME AND LOCK SCREEN</string>
-    <string name="lock_screen_info">Tap the button above and pick Music Video Wallpaper. On phones that allow a lock screen live wallpaper, choose Home and lock screen, or set the lock screen in the phone wallpaper settings. Some phones allow it only on the home screen.</string>
+    <string name="lock_screen_info">Tap Set wallpaper and pick Music Video Wallpaper. On phones that allow a lock screen live wallpaper, choose Home and lock screen, or set the lock screen in the phone wallpaper settings. Some phones allow it only on the home screen.</string>
     <string name="no_wallpaper_picker">This phone did not open a wallpaper picker. Open the phone wallpaper settings and choose Live Wallpaper.</string>
+
+    <string name="diagnostics_label">DIAGNOSTICS</string>
+    <string name="diag_last_broadcast">Last broadcast: %1$s</string>
+    <string name="diag_video_url">Video URL: %1$s</string>
+    <string name="diag_cover_url">Cover URL: %1$s</string>
+    <string name="diag_player_state">Player state: %1$s</string>
+    <string name="diag_last_error">Last error: %1$s</string>
+    <string name="none">None</string>
+    <string name="never">Never</string>
 
     <string name="status_enqueue_failed">Could not start the download. Try again.</string>
     <string name="track_ready_video">New video and cover saved. The wallpaper updates now.</string>
+    <string name="track_ready_hls">HLS video URL saved. The wallpaper streams it now.</string>
     <string name="track_ready_cover">No video URL was sent. The new cover shows now.</string>
     <string name="track_video_failed">Video could not be saved (%1$s). Showing the cover instead.</string>
     <string name="track_download_failed">Cover could not be saved (%1$s). The previous wallpaper was kept.</string>
@@ -46,6 +58,17 @@
     <string name="status_error_default">The update failed. Try again.</string>
     <string name="track_unexpected_error">The update failed: %1$s</string>
     <string name="track_video_invalid">The video URL did not return a supported video file. Showing the cover instead.</string>
+
+    <string name="player_waiting">Waiting for a track</string>
+    <string name="player_preparing">Preparing video</string>
+    <string name="player_playing">Playing</string>
+    <string name="player_paused">Paused</string>
+    <string name="player_buffering">Buffering</string>
+    <string name="player_ended">Ended</string>
+    <string name="player_cover">Cover shown</string>
+    <string name="player_cover_error">Cover shown (video failed)</string>
+    <string name="player_error">Playback failed: %1$s</string>
+    <string name="player_start_failed">Playback could not start: %1$s</string>
 
     <string name="download_channel_name">Track downloads</string>
     <string name="download_channel_description">Shows a download in progress on Android 8 to 11.</string>

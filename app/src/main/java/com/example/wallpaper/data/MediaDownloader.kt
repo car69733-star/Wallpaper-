@@ -21,13 +21,16 @@ sealed interface DownloadResult {
 }
 
 /**
- * Downloads an HTTP or HTTPS URL to a file. The file only appears at [target] after the
- * whole response is received, so a partial download never replaces a valid file.
+ * Downloads an HTTPS URL to a file. The file only appears at [target] after the whole
+ * response is received, so a partial download never replaces a valid file.
+ *
+ * [requireHttps] is true in the app. Tests set it to false to use a local HTTP server.
  */
 class MediaDownloader(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 15_000,
     private val maxRedirects: Int = 5,
+    private val requireHttps: Boolean = true,
 ) {
     suspend fun download(rawUrl: String, target: File, maxBytes: Long): DownloadResult =
         withContext(Dispatchers.IO) {
@@ -144,7 +147,11 @@ class MediaDownloader(
             return "invalid URL"
         }
         val scheme = uri.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return "only HTTP and HTTPS are supported"
+        if (requireHttps) {
+            if (scheme != "https") return "only HTTPS is supported"
+        } else {
+            if (scheme != "http" && scheme != "https") return "only HTTP and HTTPS are supported"
+        }
         if (uri.host.isNullOrBlank()) return "URL has no host"
         return null
     }

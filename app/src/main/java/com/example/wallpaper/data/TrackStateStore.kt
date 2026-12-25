@@ -13,6 +13,7 @@ enum class SyncState {
 
 data class TrackState(
     val coverPath: String? = null,
+    val coverUrl: String = "",
     val videoUrl: String = "",
     val videoPath: String? = null,
     val version: Long = 0L,
@@ -20,13 +21,18 @@ data class TrackState(
     val syncMessage: String = "",
     val updatedAt: Long = 0L,
     val requestId: String = "",
+    val lastBroadcastAt: Long = 0L,
+    val broadcastVideoUrl: String = "",
+    val broadcastCoverUrl: String = "",
+    val playerState: String = "",
+    val playerError: String = "",
 ) {
     val hasVideo: Boolean
-        get() = !videoPath.isNullOrBlank()
+        get() = !videoPath.isNullOrBlank() || (videoUrl.isNotBlank() && MediaUrl.isHls(videoUrl))
 }
 
 /**
- * Stores the active track and the latest sync status.
+ * Stores the active track, the latest sync status, and diagnostics.
  *
  * All writes are short and guarded by one process-wide lock. A worker can only commit
  * when its request is still the newest one, so an old download never replaces a new track.
@@ -37,6 +43,7 @@ class TrackStateStore(context: Context) {
 
     fun read(): TrackState = TrackState(
         coverPath = prefs.getString(KEY_COVER_PATH, null),
+        coverUrl = prefs.getString(KEY_COVER_URL, "").orEmpty(),
         videoUrl = prefs.getString(KEY_VIDEO_URL, "").orEmpty(),
         videoPath = prefs.getString(KEY_VIDEO_PATH, null),
         version = prefs.getLong(KEY_VERSION, 0L),
@@ -46,6 +53,11 @@ class TrackStateStore(context: Context) {
         syncMessage = prefs.getString(KEY_SYNC_MESSAGE, "").orEmpty(),
         updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L),
         requestId = prefs.getString(KEY_REQUEST_ID, "").orEmpty(),
+        lastBroadcastAt = prefs.getLong(KEY_LAST_BROADCAST_AT, 0L),
+        broadcastVideoUrl = prefs.getString(KEY_BROADCAST_VIDEO_URL, "").orEmpty(),
+        broadcastCoverUrl = prefs.getString(KEY_BROADCAST_COVER_URL, "").orEmpty(),
+        playerState = prefs.getString(KEY_PLAYER_STATE, "").orEmpty(),
+        playerError = prefs.getString(KEY_PLAYER_ERROR, "").orEmpty(),
     )
 
     fun addListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
@@ -56,14 +68,26 @@ class TrackStateStore(context: Context) {
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
-    fun markPending(requestId: String, message: String, now: Long = System.currentTimeMillis()) {
+    fun markPending(
+        requestId: String,
+        url: String,
+        cover: String,
+        message: String,
+        isBroadcast: Boolean = true,
+        now: Long = System.currentTimeMillis(),
+    ) {
         synchronized(LOCK) {
-            prefs.edit()
+            val editor = prefs.edit()
                 .putString(KEY_REQUEST_ID, requestId)
                 .putString(KEY_SYNC_STATE, SyncState.PENDING.name)
                 .putString(KEY_SYNC_MESSAGE, message)
                 .putLong(KEY_UPDATED_AT, now)
-                .apply()
+                .putString(KEY_BROADCAST_VIDEO_URL, url)
+                .putString(KEY_BROADCAST_COVER_URL, cover)
+            if (isBroadcast) {
+                editor.putLong(KEY_LAST_BROADCAST_AT, now)
+            }
+            editor.apply()
         }
     }
 
@@ -97,6 +121,7 @@ class TrackStateStore(context: Context) {
     fun commitTrack(
         requestId: String,
         coverPath: String,
+        coverUrl: String,
         videoUrl: String,
         videoPath: String?,
         message: String,
@@ -107,6 +132,7 @@ class TrackStateStore(context: Context) {
             val nextVersion = prefs.getLong(KEY_VERSION, 0L) + 1L
             prefs.edit()
                 .putString(KEY_COVER_PATH, coverPath)
+                .putString(KEY_COVER_URL, coverUrl)
                 .putString(KEY_VIDEO_URL, videoUrl)
                 .putString(KEY_VIDEO_PATH, videoPath)
                 .putLong(KEY_VERSION, nextVersion)
@@ -118,9 +144,33 @@ class TrackStateStore(context: Context) {
         }
     }
 
+    /**
+     * Records the player state of a wallpaper engine. [version] makes sure an old engine
+     * cannot overwrite the state of a newer track. A null [error] keeps the last error.
+     */
+    fun setPlayerStatus(
+        version: Long,
+        state: String,
+        error: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        synchronized(LOCK) {
+            if (prefs.getLong(KEY_VERSION, 0L) != version) return false
+            val editor = prefs.edit()
+                .putString(KEY_PLAYER_STATE, state)
+                .putLong(KEY_PLAYER_UPDATED_AT, now)
+            if (error != null) {
+                editor.putString(KEY_PLAYER_ERROR, error)
+            }
+            editor.apply()
+            return true
+        }
+    }
+
     companion object {
         const val PREFS_NAME = "wallpaper_state"
         const val KEY_COVER_PATH = "cover_path"
+        const val KEY_COVER_URL = "cover_url"
         const val KEY_VIDEO_URL = "video_url"
         const val KEY_VIDEO_PATH = "video_path"
         const val KEY_VERSION = "track_version"
@@ -128,6 +178,12 @@ class TrackStateStore(context: Context) {
         const val KEY_SYNC_MESSAGE = "sync_message"
         const val KEY_UPDATED_AT = "updated_at"
         const val KEY_REQUEST_ID = "request_id"
+        const val KEY_LAST_BROADCAST_AT = "last_broadcast_at"
+        const val KEY_BROADCAST_VIDEO_URL = "broadcast_video_url"
+        const val KEY_BROADCAST_COVER_URL = "broadcast_cover_url"
+        const val KEY_PLAYER_STATE = "player_state"
+        const val KEY_PLAYER_ERROR = "player_error"
+        const val KEY_PLAYER_UPDATED_AT = "player_updated_at"
 
         private val LOCK = Any()
     }

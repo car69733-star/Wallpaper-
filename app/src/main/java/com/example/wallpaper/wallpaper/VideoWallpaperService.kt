@@ -1,13 +1,6 @@
 package com.example.wallpaper.wallpaper
 
 import android.content.SharedPreferences
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Rect
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -18,45 +11,71 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import com.example.wallpaper.R
+import com.example.wallpaper.data.MediaUrl
 import com.example.wallpaper.data.TrackStateStore
-import com.example.wallpaper.util.CenterCrop
 import com.example.wallpaper.util.CoverBitmapLoader
 import java.io.File
 
 /**
- * Draws a muted, looping, center-cropped video on the wallpaper surface.
+ * Plays the active track on the wallpaper surface with Media3 ExoPlayer.
+ *
+ * ExoPlayer writes video frames into an OpenGL texture through a SurfaceTexture. The same
+ * EGL surface draws the video or the cover, so the cover still shows after video has used
+ * the surface. Direct files come from the download cache. HLS playlists (.m3u8) are
+ * streamed over HTTPS with a Media3 segment cache.
  *
  * The system creates one engine for each surface it hosts (home screen, lock screen or
- * preview). Each engine owns its player. If the video is missing or playback fails, the
- * engine draws the current cover instead.
+ * preview). Each engine owns its player. Playback pauses when the wallpaper is hidden.
  */
 @UnstableApi
 class VideoWallpaperService : WallpaperService() {
 
+    private var hlsCache: SimpleCache? = null
+
     override fun onCreateEngine(): Engine = VideoEngine()
+
+    override fun onDestroy() {
+        runCatching { hlsCache?.release() }
+        hlsCache = null
+        super.onDestroy()
+    }
+
+    private fun getHlsCache(): SimpleCache {
+        hlsCache?.let { return it }
+        val cache = SimpleCache(
+            File(cacheDir, HLS_CACHE_DIR),
+            LeastRecentlyUsedCacheEvictor(HLS_CACHE_BYTES),
+            StandaloneDatabaseProvider(this),
+        )
+        hlsCache = cache
+        return cache
+    }
 
     private inner class VideoEngine : Engine(), SharedPreferences.OnSharedPreferenceChangeListener {
         private val store = TrackStateStore(this@VideoWallpaperService)
         private val mainHandler = Handler(Looper.getMainLooper())
 
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-        }
-
-        private var surfaceHolder: SurfaceHolder? = null
+        private var renderer: GlWallpaperRenderer? = null
         private var surfaceReady = false
         private var visible = false
         private var active = false
         private var renderedVersion = -1L
         private var coverMode = false
         private var player: ExoPlayer? = null
-        private var coverBitmap: Bitmap? = null
-        private var coverBitmapKey: String? = null
+        private var videoWidth = 0
+        private var videoHeight = 0
+        private var frameDrawScheduled = false
         private var destroyed = false
 
         override fun onCreate(holder: SurfaceHolder) {
@@ -69,7 +88,9 @@ class VideoWallpaperService : WallpaperService() {
             store.removeListener(this)
             mainHandler.removeCallbacksAndMessages(null)
             releasePlayer()
-            recycleCoverBitmap()
+            renderer?.detach()
+            renderer = null
+            surfaceReady = false
             super.onDestroy()
         }
 
@@ -86,28 +107,42 @@ class VideoWallpaperService : WallpaperService() {
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
-            surfaceHolder = holder
             surfaceReady = true
             active = false
-            render()
+            coverMode = false
+            frameDrawScheduled = false
+
+            val glRenderer = GlWallpaperRenderer(mainHandler) { onVideoFrameAvailable() }
+            if (glRenderer.attach(holder)) {
+                renderer = glRenderer
+            } else {
+                Log.w(TAG, "Could not create the OpenGL renderer")
+                renderer = null
+            }
+            if (visible) render()
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
-            // The video scales itself. A cover or placeholder must be redrawn for the new size.
-            if (visible && active && surfaceReady && player == null) {
-                drawCover(force = false)
+            renderer?.onSurfaceSizeChanged()
+            if (!visible || !active) return
+            if (coverMode) {
+                drawCoverFrame()
+            } else if (player != null) {
+                scheduleVideoFrame()
             }
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             super.onSurfaceDestroyed(holder)
             surfaceReady = false
-            surfaceHolder = null
             active = false
             coverMode = false
+            frameDrawScheduled = false
+            mainHandler.removeCallbacksAndMessages(null)
             releasePlayer()
-            recycleCoverBitmap()
+            renderer?.detach()
+            renderer = null
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
@@ -119,22 +154,34 @@ class VideoWallpaperService : WallpaperService() {
                 val state = store.read()
                 when {
                     !active || renderedVersion != state.version -> render()
-                    player != null -> player?.play()
-                    coverMode -> drawCover(force = false)
+                    player != null -> {
+                        player?.play()
+                        store.setPlayerStatus(
+                            renderedVersion,
+                            getString(
+                                if (player?.isPlaying == true) R.string.player_playing
+                                else R.string.player_buffering,
+                            ),
+                        )
+                    }
+                    coverMode -> drawCoverFrame()
                 }
             } else {
                 // Pause playback while the wallpaper is hidden.
                 player?.pause()
+                if (player != null) {
+                    store.setPlayerStatus(renderedVersion, getString(R.string.player_paused))
+                }
             }
         }
 
         private fun render() {
-            val holder = surfaceHolder ?: return
+            val glRenderer = renderer ?: return
             if (!visible || !surfaceReady || destroyed) return
 
             releasePlayer()
-            recycleCoverBitmap()
             coverMode = false
+            frameDrawScheduled = false
 
             val state = store.read()
             renderedVersion = state.version
@@ -144,32 +191,49 @@ class VideoWallpaperService : WallpaperService() {
                 ?.takeIf { it.isNotBlank() }
                 ?.let(::File)
 
-            if (state.videoUrl.isNotBlank() &&
-                videoFile != null &&
-                videoFile.isFile &&
-                videoFile.length() > 0L
-            ) {
-                startVideo(holder, videoFile)
-            } else {
-                showCoverFallback()
+            when {
+                state.videoUrl.isNotBlank() &&
+                    videoFile != null &&
+                    videoFile.isFile &&
+                    videoFile.length() > 0L -> {
+                    // Show the cover while the player prepares the first video frame.
+                    drawCoverFrame()
+                    startVideo(state.version, videoFile, hlsUrl = null)
+                }
+                MediaUrl.isHls(state.videoUrl) && MediaUrl.isHttps(state.videoUrl) -> {
+                    drawCoverFrame()
+                    startVideo(state.version, localFile = null, hlsUrl = state.videoUrl)
+                }
+                state.coverPath.isNullOrBlank() && state.videoUrl.isBlank() -> {
+                    coverMode = true
+                    glRenderer.clear()
+                    store.setPlayerStatus(
+                        state.version,
+                        getString(R.string.player_waiting),
+                        error = "",
+                    )
+                }
+                else -> showCoverFallback(state.version, error = null)
             }
         }
 
-        private fun startVideo(holder: SurfaceHolder, file: File) {
-            val surface = holder.surface
+        private fun startVideo(version: Long, localFile: File?, hlsUrl: String?) {
+            val glRenderer = renderer ?: return
+            val surface = glRenderer.videoSurface()
             if (surface == null || !surface.isValid) {
-                showCoverFallback()
+                showCoverFallback(version, "video surface is not available")
                 return
             }
 
             val exoPlayer = ExoPlayer.Builder(this@VideoWallpaperService).build()
             player = exoPlayer
+            videoWidth = 0
+            videoHeight = 0
 
             try {
                 exoPlayer.volume = 0f
                 exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
-                exoPlayer.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                // Disable the audio track as well as setting volume to zero.
+                // Crop is done in the OpenGL shader. Disable the audio track as well as volume.
                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                     .buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
@@ -179,37 +243,152 @@ class VideoWallpaperService : WallpaperService() {
                     override fun onPlayerError(error: PlaybackException) {
                         if (player !== exoPlayer) return
                         Log.w(TAG, "Video playback failed; showing the cover", error)
-                        showCoverFallback()
+                        showCoverFallback(version, describeError(error))
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (player !== exoPlayer) return
+                        store.setPlayerStatus(version, stateText(playbackState))
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (player !== exoPlayer) return
+                        val text = when {
+                            !visible -> R.string.player_paused
+                            isPlaying -> R.string.player_playing
+                            else -> R.string.player_buffering
+                        }
+                        store.setPlayerStatus(version, getString(text))
+                    }
+
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        if (player !== exoPlayer) return
+                        videoWidth = videoSize.width
+                        videoHeight = videoSize.height
                     }
                 })
 
                 exoPlayer.setVideoSurface(surface)
-                exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                if (hlsUrl != null) {
+                    exoPlayer.setMediaSource(buildHlsSource(hlsUrl))
+                } else if (localFile != null) {
+                    exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
+                } else {
+                    throw IllegalStateException("video source is missing")
+                }
                 exoPlayer.prepare()
                 if (player === exoPlayer) {
                     exoPlayer.playWhenReady = visible
+                    store.setPlayerStatus(
+                        version,
+                        getString(R.string.player_preparing),
+                        error = "",
+                    )
                 }
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Could not start video playback; showing the cover", e)
                 if (player === exoPlayer) {
                     player = null
+                    runCatching { exoPlayer.clearVideoSurface() }
                     runCatching { exoPlayer.release() }
                 }
-                showCoverFallback()
+                val detail = e.message?.trim()?.take(120)?.ifEmpty { null } ?: e.javaClass.simpleName
+                showCoverFallback(version, getString(R.string.player_start_failed, detail))
             }
         }
 
-        private fun showCoverFallback() {
+        private fun buildHlsSource(url: String): MediaSource {
+            val upstream = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(false)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(15_000)
+            val cacheFactory = CacheDataSource.Factory()
+                .setCache(getHlsCache())
+                .setUpstreamDataSourceFactory(upstream)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            return HlsMediaSource.Factory(cacheFactory)
+                .createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+        }
+
+        private fun stateText(playbackState: Int): String = getString(
+            when (playbackState) {
+                Player.STATE_BUFFERING -> R.string.player_buffering
+                Player.STATE_READY -> if (visible) R.string.player_playing else R.string.player_paused
+                Player.STATE_ENDED -> R.string.player_ended
+                else -> R.string.player_preparing
+            },
+        )
+
+        private fun describeError(error: PlaybackException): String {
+            val cause = error.cause?.message?.trim()?.take(100)
+            val detail = if (cause.isNullOrBlank()) {
+                error.errorCodeName
+            } else {
+                "${error.errorCodeName}: $cause"
+            }
+            return getString(R.string.player_error, detail.take(160))
+        }
+
+        private fun onVideoFrameAvailable() {
+            if (destroyed || !visible || !surfaceReady) return
+            scheduleVideoFrame()
+        }
+
+        private fun scheduleVideoFrame() {
+            if (destroyed || !visible || player == null || frameDrawScheduled) return
+            frameDrawScheduled = true
+            mainHandler.post {
+                frameDrawScheduled = false
+                drawVideoFrame()
+            }
+        }
+
+        private fun drawVideoFrame() {
+            val glRenderer = renderer ?: return
+            if (destroyed || !visible || !surfaceReady || player == null) return
+            glRenderer.drawVideoFrame(videoWidth, videoHeight)
+        }
+
+        private fun showCoverFallback(version: Long, error: String?) {
             releasePlayer()
             coverMode = true
             if (visible && surfaceReady) {
-                drawCover(force = true)
+                drawCoverFrame()
             }
+            val stateText = getString(
+                if (error != null) R.string.player_cover_error else R.string.player_cover,
+            )
+            store.setPlayerStatus(version, stateText, error = error.orEmpty())
+        }
+
+        private fun drawCoverFrame() {
+            val glRenderer = renderer ?: return
+            if (!visible || !surfaceReady) return
+
+            val targetWidth = glRenderer.surfaceWidth().coerceAtLeast(1)
+            val targetHeight = glRenderer.surfaceHeight().coerceAtLeast(1)
+            val coverPath = store.read().coverPath
+            val bitmap = CoverBitmapLoader.load(coverPath, targetWidth, targetHeight)
+
+            if (bitmap != null) {
+                val drawn = try {
+                    glRenderer.drawCover(bitmap)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "Could not draw the cover", e)
+                    false
+                }
+                bitmap.recycle()
+                if (drawn) return
+            }
+            glRenderer.clear()
         }
 
         private fun releasePlayer() {
             val current = player ?: return
             player = null
+            videoWidth = 0
+            videoHeight = 0
+            frameDrawScheduled = false
             try {
                 current.clearVideoSurface()
                 current.release()
@@ -218,116 +397,17 @@ class VideoWallpaperService : WallpaperService() {
             }
         }
 
-        private fun drawCover(force: Boolean) {
-            val holder = surfaceHolder ?: return
-            if (!visible || !surfaceReady) return
-            val surface = holder.surface
-            if (surface == null || !surface.isValid) return
-
-            val frame = holder.surfaceFrame
-            val targetWidth = frame.width()
-            val targetHeight = frame.height()
-            if (targetWidth <= 0 || targetHeight <= 0) return
-
-            val coverPath = store.read().coverPath
-            val expectedKey = "$coverPath:$targetWidth:$targetHeight"
-            if (force || coverBitmap == null || coverBitmapKey != expectedKey) {
-                recycleCoverBitmap()
-                coverBitmap = CoverBitmapLoader.load(coverPath, targetWidth, targetHeight)
-                coverBitmapKey = expectedKey
-            }
-
-            val canvas = try {
-                holder.lockCanvas()
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Could not lock the wallpaper canvas", e)
-                null
-            } ?: return
-
-            try {
-                val width = canvas.width
-                val height = canvas.height
-                canvas.drawColor(Color.rgb(17, 22, 37))
-
-                val bitmap = coverBitmap
-                if (bitmap != null) {
-                    val crop = CenterCrop.sourceRect(bitmap.width, bitmap.height, width, height)
-                    canvas.drawBitmap(
-                        bitmap,
-                        Rect(crop.left, crop.top, crop.right, crop.bottom),
-                        Rect(0, 0, width, height),
-                        bitmapPaint,
-                    )
-                } else {
-                    drawPlaceholder(canvas)
-                }
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Could not draw the cover", e)
-            } finally {
-                try {
-                    holder.unlockCanvasAndPost(canvas)
-                } catch (e: RuntimeException) {
-                    Log.w(TAG, "Could not post the cover frame", e)
-                }
-            }
-        }
-
-        private fun drawPlaceholder(canvas: Canvas) {
-            val width = canvas.width.toFloat()
-            val height = canvas.height.toFloat()
-            val density = resources.displayMetrics.density
-            val scaledDensity = resources.displayMetrics.scaledDensity
-            val minSide = minOf(width, height)
-            val centerX = width / 2f
-            val radius = (minSide * 0.085f).coerceAtLeast(24f * density)
-            val centerY = height / 2f - radius * 0.7f
-
-            shapePaint.style = Paint.Style.FILL
-            shapePaint.color = Color.rgb(79, 70, 229)
-            canvas.drawCircle(centerX, centerY, radius, shapePaint)
-
-            val triangle = Path().apply {
-                moveTo(centerX - radius * 0.28f, centerY - radius * 0.45f)
-                lineTo(centerX + radius * 0.5f, centerY)
-                lineTo(centerX - radius * 0.28f, centerY + radius * 0.45f)
-                close()
-            }
-            shapePaint.color = Color.WHITE
-            canvas.drawPath(triangle, shapePaint)
-
-            val titleBaseline = centerY + radius + 34f * density
-            textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 18f * scaledDensity
-            canvas.drawText(getString(R.string.wallpaper_waiting), centerX, titleBaseline, textPaint)
-
-            textPaint.typeface = Typeface.DEFAULT
-            textPaint.color = Color.rgb(203, 213, 225)
-            textPaint.textSize = 14f * scaledDensity
-            canvas.drawText(
-                getString(R.string.wallpaper_waiting_hint),
-                centerX,
-                titleBaseline + 26f * density,
-                textPaint,
-            )
-        }
-
-        private fun recycleCoverBitmap() {
-            coverBitmap?.recycle()
-            coverBitmap = null
-            coverBitmapKey = null
-        }
-
         private fun deactivate() {
             active = false
             renderedVersion = -1L
             coverMode = false
             releasePlayer()
-            recycleCoverBitmap()
         }
     }
 
     private companion object {
         const val TAG = "VideoWallpaper"
+        const val HLS_CACHE_DIR = "hls_cache"
+        const val HLS_CACHE_BYTES = 150L * 1024L * 1024L
     }
 }

@@ -26,7 +26,11 @@ class MediaDownloaderTest {
 
     private lateinit var server: TestHttpServer
     private lateinit var baseUrl: String
-    private val downloader = MediaDownloader(connectTimeoutMs = 2000, readTimeoutMs = 2000)
+    private val downloader = MediaDownloader(
+        connectTimeoutMs = 2000,
+        readTimeoutMs = 2000,
+        requireHttps = false,
+    )
 
     @Before
     fun setUp() {
@@ -95,6 +99,18 @@ class MediaDownloaderTest {
         assertEquals("file is too large", (result as DownloadResult.Failure).reason)
         assertFalse(target.exists())
         assertTrue(tempFolder.root.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun `HTTP URL is rejected when HTTPS is required`() = runBlocking {
+        val target = File(tempFolder.root, "strict.media")
+        val strictDownloader = MediaDownloader(connectTimeoutMs = 2000, readTimeoutMs = 2000)
+
+        val result = strictDownloader.download("$baseUrl/ok", target, maxBytes = 1024)
+
+        assertTrue(result is DownloadResult.Failure)
+        assertEquals("only HTTPS is supported", (result as DownloadResult.Failure).reason)
+        assertFalse(target.exists())
     }
 
     @Test

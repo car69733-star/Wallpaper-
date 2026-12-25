@@ -5,8 +5,12 @@
     <!-- Live wallpapers need the network to download covers and videos. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Signature permission declared by the music app. It is granted at install
-         time only when both apps are signed with the same key. -->
+    <!-- Signature permission. It is granted at install time only when both apps
+         are signed with the same key. -->
+    <permission
+        android:name="com.example.permission.TRACK"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="com.example.permission.TRACK" />
 
     <!-- WorkManager uses a foreground service on Android 8-11 for expedited work. -->
@@ -23,7 +27,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MusicVideoWallpaper"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
 
         <!-- WorkManager runs expedited downloads in this service on Android 8-11. -->
         <service

@@ -1,39 +1,54 @@
-# Music Video Wallpaper
+# Music Video Wallpaper (for BitChord)
 
-An Android live wallpaper app (`com.example.wallpaper`) that shows a muted, looping, center-cropped video from a music app. It updates when the music app sends a track broadcast. If the video URL is empty or playback fails, it shows the track cover instead.
+An Android live wallpaper app (`com.example.wallpaper`) that plays the video or animated cover sent by the music app **BitChord**. It updates when BitChord sends the `com.example.TRACK` broadcast. If the video is missing or playback fails, it shows the cover.
+
+## Contract with BitChord
+
+| Item | Value |
+| --- | --- |
+| Package | `com.example.wallpaper` |
+| Broadcast action | `com.example.TRACK` |
+| Extra `url` | Video URL (HTTPS direct MP4/WebM file, or HTTPS HLS `.m3u8`). Use `""` for none. |
+| Extra `cover` | Cover image URL (HTTPS) |
+| Permission | `com.example.permission.TRACK` (`protectionLevel="signature"`) |
+| Signing | Both apps must use the same signing key |
+
+### What BitChord must send
+
+```kotlin
+val intent = Intent("com.example.TRACK").apply {
+    // Required on Android 8+ so this manifest receiver gets the broadcast in the background.
+    setPackage("com.example.wallpaper")
+    putExtra("url", videoUrl)
+    putExtra("cover", coverUrl)
+}
+sendBroadcast(intent, "com.example.permission.TRACK")
+```
+
+BitChord must declare the permission too:
+
+```xml
+<permission
+    android:name="com.example.permission.TRACK"
+    android:protectionLevel="signature" />
+<uses-permission android:name="com.example.permission.TRACK" />
+```
+
+The wallpaper app also declares the permission and requests it, as the contract asks. If installing both apps fails with `INSTALL_FAILED_DUPLICATE_PERMISSION` (some Android versions allow only one app to declare a custom permission), remove the `<permission>` block from one app and keep it in the other. Keep the same `protectionLevel="signature"` and the same signing key.
 
 ## What the app does
 
-- Receives `com.example.TRACK` with string extras `url` (video) and `cover` (image).
-- Protects the receiver with the signature permission `com.example.permission.TRACK`.
-- Requests that permission in its manifest. It is granted at install time only when the music app defines it and both apps are signed with the same key.
-- Downloads and saves the cover and video before switching the wallpaper, so a half-downloaded track never replaces the current one.
-- Uses WorkManager for downloads. A new broadcast replaces an old download that is still running.
-- Caches up to 5 videos and 200 MB of video files. The active video is never evicted.
-- Plays with Media3 ExoPlayer: volume 0, audio track disabled, repeat one, scale to fit with cropping.
-- Pauses when the wallpaper is not visible. Releases the player when the surface is destroyed.
-- Shows the cover when `url` is empty, when the video download fails, when the cached file is missing, or when ExoPlayer reports a playback error.
-- Has a button that opens the system live wallpaper picker. If that picker is missing, it opens this wallpaper's preview directly.
-- Supports the lock screen on phones that allow a third-party live wallpaper there. The system hosts the wallpaper, so no extra lock-screen code is needed. The wallpaper picker or the phone's lock-screen settings decide whether a lock-screen copy is possible.
-
-## Requirements
-
-- Android Studio with Android SDK Platform 36 and Build-Tools 36.1.0, or the same SDK packages through the command line.
-- JDK 17.
-- Android 8.0 (API 26) or newer on the phone.
-- The music app must be changed to send an explicit (package-targeted) broadcast. The manifest receiver needs this on Android 8+.
-
-The project uses:
-
-| Part | Version |
-| --- | --- |
-| Gradle | 8.13 |
-| Android Gradle Plugin | 8.13.2 |
-| Kotlin | 2.2.21 |
-| compileSdk / targetSdk | 36 |
-| minSdk | 26 |
-| Media3 ExoPlayer | 1.11.2 |
-| WorkManager | 2.10.5 |
+- Saves both URLs (`url` and `cover`) and reloads the wallpaper on track change or app restart.
+- Downloads on a background worker (WorkManager). A new broadcast replaces an old download.
+- Accepts **HTTPS only**. Cleartext HTTP is disabled in the manifest and rejected by the downloader.
+- Direct video files are downloaded and cached: up to 5 videos and 200 MB. The active video is never evicted.
+- HLS playlists (`.m3u8`) are streamed by Media3 ExoPlayer over HTTPS with a 150 MB segment cache.
+- Uses Media3 ExoPlayer: muted (volume 0 and audio track disabled), looping, center-cropped.
+- Pauses when the wallpaper is not visible and releases the player when the surface is destroyed.
+- Shows the cover when `url` is empty, when the video download fails, when the cached file is missing, or when playback fails.
+- Draws video and cover with OpenGL ES on the same EGL surface. ExoPlayer writes frames into a `SurfaceTexture`, and the cover is drawn from a texture. So the cover still shows after video has used the surface.
+- App screen has **Set wallpaper**, **Test video**, and diagnostics: last broadcast time, video URL, cover URL, player state and last error.
+- Lock screen support depends on the phone. The app is a normal `WallpaperService`; the system hosts the home screen, lock screen and preview engines. No extra code can force lock-screen live wallpapers on a phone that blocks them.
 
 ## Project files
 
@@ -46,6 +61,7 @@ gradle/wrapper/gradle-wrapper.properties
 gradle/wrapper/gradle-wrapper.jar
 keystore.properties.example
 .gitignore
+.github/workflows/android.yml
 app/build.gradle.kts
 app/proguard-rules.pro
 app/src/main/AndroidManifest.xml
@@ -64,52 +80,42 @@ app/src/main/java/com/example/wallpaper/track/TrackReceiver.kt
 app/src/main/java/com/example/wallpaper/track/TrackUpdateScheduler.kt
 app/src/main/java/com/example/wallpaper/track/TrackUpdateWorker.kt
 app/src/main/java/com/example/wallpaper/data/MediaDownloader.kt
+app/src/main/java/com/example/wallpaper/data/MediaUrl.kt
 app/src/main/java/com/example/wallpaper/data/TrackStateStore.kt
 app/src/main/java/com/example/wallpaper/data/TrackUpdater.kt
 app/src/main/java/com/example/wallpaper/data/VideoCache.kt
 app/src/main/java/com/example/wallpaper/util/CenterCrop.kt
 app/src/main/java/com/example/wallpaper/util/CoverBitmapLoader.kt
+app/src/main/java/com/example/wallpaper/wallpaper/GlWallpaperRenderer.kt
 app/src/main/java/com/example/wallpaper/wallpaper/VideoWallpaperService.kt
 app/src/test/java/com/example/wallpaper/data/MediaDownloaderTest.kt
+app/src/test/java/com/example/wallpaper/data/MediaUrlTest.kt
 app/src/test/java/com/example/wallpaper/data/VideoCacheTest.kt
 app/src/test/java/com/example/wallpaper/util/CenterCropTest.kt
 ```
 
-## Music app contract
+## Requirements
 
-### 1. Declare the permission in the music app
+- Android Studio with Android SDK Platform 36 and Build-Tools 36.1.0, or the same SDK packages from the command line.
+- JDK 17.
+- Android 8.0 (API 26) or newer on the phone.
+- BitChord must send an explicit (package-targeted) broadcast and use the same signing key.
 
-In the music app's `AndroidManifest.xml`:
+| Part | Version |
+| --- | --- |
+| Gradle | 8.13 |
+| Android Gradle Plugin | 8.13.2 |
+| Kotlin | 2.2.21 |
+| compileSdk / targetSdk | 36 |
+| minSdk | 26 |
+| Media3 ExoPlayer + HLS | 1.11.2 |
+| WorkManager | 2.10.5 |
 
-```xml
-<permission
-    android:name="com.example.permission.TRACK"
-    android:protectionLevel="signature" />
+## Sign both apps with one key
 
-<uses-permission android:name="com.example.permission.TRACK" />
-```
+Signature permissions only work when BitChord and this app have the same signing certificate.
 
-The wallpaper app already has the matching `<uses-permission>`. Do not declare the permission in the wallpaper app; let the music app define it.
-
-### 2. Send the broadcast
-
-```kotlin
-val intent = Intent("com.example.TRACK").apply {
-    // Required on Android 8+ so this manifest receiver gets the broadcast in the background.
-    setPackage("com.example.wallpaper")
-    putExtra("url", videoUrl)      // Use "" for cover only
-    putExtra("cover", coverUrl)
-}
-sendBroadcast(intent, "com.example.permission.TRACK")
-```
-
-Use `setPackage("com.example.wallpaper")`, or an explicit component `ComponentName("com.example.wallpaper", "com.example.wallpaper.track.TrackReceiver")`. A plain implicit broadcast with only the action is dropped for manifest receivers on Android 8+ when the app targets API 26 or higher. The second argument to `sendBroadcast` checks that the receiver holds the permission; the wallpaper app does.
-
-### 3. Sign both apps with one key
-
-Signature permissions only work when the music app and wallpaper app have the same signing certificate.
-
-- Fast local test: build both apps as debug on the same computer. Android Studio uses the same debug keystore for both, so the certificates match.
+- Fast local test: build both apps as debug on the same computer. Android Studio uses the same debug keystore, so the certificates match.
 - Release: create one keystore and use it for both apps.
 
 ```bash
@@ -117,33 +123,24 @@ keytool -genkeypair -v -keystore keystore/music-wallpaper-release.jks \
   -alias music-wallpaper -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Copy `keystore.properties.example` to `keystore.properties` and fill in the values. The file is ignored by git. `app/build.gradle.kts` reads it for the release signing config. Configure the music app with the same keystore and alias.
+Copy `keystore.properties.example` to `keystore.properties` and fill in the values. The file is ignored by git. `app/build.gradle.kts` reads it for release signing. Configure BitChord with the same keystore and alias.
 
-Check fingerprints before installing:
+Check the certificate before installing:
 
 ```bash
 apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Both apps must print the same certificate SHA-256 digest.
+Both apps must print the same SHA-256 digest.
 
-### 4. Install in the right order
-
-1. Install the music app so the permission is defined.
-2. Install the wallpaper app.
-3. Open the wallpaper app. The card should say **Music app permission: granted**.
-4. If it still says **not granted**, uninstall and reinstall the wallpaper app, or reinstall both. Signature permissions are checked when packages are scanned.
-
-There is no permission pop-up. This is a signature permission, so Android grants or denies it at install time.
-
-## Build and test steps
+## Build and install steps
 
 ### Android Studio
 
 1. Open the project folder in Android Studio.
-2. Let Gradle sync and accept the SDK 36 install if asked.
+2. Let Gradle sync and install SDK 36 if asked.
 3. Run **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-4. Run the unit tests with the Gradle task `testDebugUnitTest` or from the terminal commands below.
+4. Connect the phone with USB debugging and press **Run**.
 
 ### Command line
 
@@ -159,65 +156,69 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On Windows use `gradlew.bat`. If `ANDROID_HOME` is not set, create `local.properties` with `sdk.dir=/path/to/Android/Sdk`.
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. For a release APK, add `keystore.properties` first, then run `./gradlew assembleRelease`.
 
-For a release APK, add `keystore.properties` first, then run `./gradlew assembleRelease`. Without that file, the release APK is unsigned.
+Install order:
 
-### Manual phone test
+1. Install BitChord so the permission is defined.
+2. Install this app.
+3. Open this app. The permission row should say **granted**.
+4. If it says **not granted**, uninstall and reinstall this app, or reinstall both. Signature permissions are checked at install time. There is no pop-up.
 
-1. Open the wallpaper app. Confirm the permission row is green.
-2. Tap **Open wallpaper picker** and pick **Music Video Wallpaper**.
-3. On the preview, confirm the wallpaper is selected for Home screen, or Home and lock screen if the phone offers it.
-4. In the music app, play a track. Send a real `cover` URL and a real MP4/WebM `url`.
-5. Go to the home screen. The video should start, loop, stay silent, fill the screen, and crop at the edges instead of stretching.
-6. Change tracks. The wallpaper should switch after the new files finish downloading and pass validation.
+## Test on the phone
+
+1. Open the app and check the permission row is green.
+2. Tap **Test video**. It downloads a public HTTPS sample MP4 and cover. The status card should change to ready.
+3. Tap **Set wallpaper** and choose **Music Video Wallpaper**. Choose Home screen, or Home and lock screen if the phone offers it.
+4. Go to the home screen. The sample video should loop, stay silent, fill the screen, and crop at the edges.
+5. Pull down the diagnostics card in the app. It shows the last broadcast time, URLs, player state and last error. No Logcat is needed.
+6. In BitChord, play a song that sends a cover and a video URL. The wallpaper should switch after the download finishes.
 7. Send a track with `url = ""`. The wallpaper should show the new cover.
 8. Send a track with a broken video URL. The wallpaper should show the new cover.
-9. Open an app or the app drawer so the wallpaper is hidden, wait, then return. Playback should continue without an audio track.
-10. Lock the phone and unlock it. Playback should resume.
+9. Send a track with an HLS `.m3u8` URL (for example `https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8`) and an HTTPS cover. The wallpaper should stream it.
+10. Open an app so the wallpaper is hidden, wait, then return. Playback should resume. Lock and unlock the phone. Playback should resume.
 11. If lock-screen use is offered, choose Home and lock screen, or set the lock screen separately in the phone's wallpaper settings.
 
-`adb shell am broadcast` normally cannot send this broadcast because the `shell` user does not hold the app's signature permission. Use the music app for end-to-end tests. The app's own unit tests cover the downloader, cache rules, and crop math.
-
-The unit tests use local loopback HTTP servers only. No phone or emulator is needed for them.
+`adb shell am broadcast` normally cannot send this protected broadcast because `shell` does not hold the signature permission. Use BitChord, or use the **Test video** button, for end-to-end tests.
 
 ## Behavior details
 
 - Downloads go directly to app-private storage. No storage permission is needed.
-- Only `http` and `https` URLs are accepted. Cleartext HTTP is allowed because music apps often serve local media over HTTP.
-- Direct video files are supported (for example MP4 or WebM). Playlist formats such as HLS (`.m3u8`) are not downloaded as a single file and are treated as a failed video.
-- Maximum download sizes: cover 20 MB, video 200 MB. A larger file is rejected.
-- Connect timeout is 10 seconds. Read timeout is 15 seconds.
+- Only HTTPS URLs are accepted. Redirects to HTTP are rejected. The sample video is H.264 MP4; ExoPlayer also supports formats your phone's decoder supports.
+- Direct video files are cached by a SHA-256 hash of the URL. HLS playlists are not cached as one file; ExoPlayer caches their segments in a separate 150 MB cache.
+- Maximum download sizes: cover 20 MB, video 200 MB. Connect timeout is 10 seconds. Read timeout is 15 seconds.
 - A cover is required for each update. If the `cover` extra is missing or cannot be downloaded, the previous wallpaper is kept and the app shows an error.
-- The cover and video are validated before the active track changes. Covers must decode as an image. Videos must contain at least one track according to `MediaExtractor`.
-- Each state change increments a version number. Wallpaper engines watch that number and reload only when the active track changes.
-- The home screen, lock screen, and system preview have separate wallpaper engines. Each engine creates its own player.
-- WorkManager downloads run as expedited work where Android allows it. If the phone delays background work (battery saver, vendor power management), the wallpaper updates when the download finishes.
+- Covers must decode as an image. Direct videos must contain at least one track according to `MediaExtractor` before they are committed.
+- Each committed update increments a version number. Wallpaper engines watch that number and reload only when the active track changes.
+- The cover is drawn with OpenGL ES on the same EGL surface as the video texture. This avoids the common failure where a cover drawn with `SurfaceHolder.lockCanvas` does not appear after video has used the surface.
+- Home screen, lock screen and preview have separate wallpaper engines. Each engine creates its own player and renderer.
+- WorkManager downloads run as expedited work where Android allows it. Battery saver or vendor power management can delay them.
+
+## What depends on the phone
+
+- **Lock screen:** Only phones whose launcher/system allows third-party live wallpapers on the lock screen can show this there. On many phones the option is **Home and lock screen** in the wallpaper picker or in the lock-screen settings. Some phones allow it only on the home screen. The app cannot change this.
+- **Video codecs:** ExoPlayer uses the phone's hardware/software decoders. H.264 MP4 works on almost all phones. H.265, VP9 or AV1 may fail on older phones; the wallpaper then shows the cover.
+- **HLS:** Works where the phone supports Media3 HLS playback and the stream codec. The stream URL and its segments must be HTTPS.
+- **Background work:** Battery optimization and vendor power settings can delay the download after a broadcast.
 
 ## Troubleshooting
 
-These are the common causes when the wallpaper does not react to the music app. The previous problem and phone model placeholders were not filled in, so check these in order.
-
 | Symptom | Check |
 | --- | --- |
-| Permission row is red | Both apps are not signed with the same key, the music app does not declare the permission with `protectionLevel="signature"`, or the wallpaper app needs reinstalling after the music app. Compare certificate SHA-256 values. |
-| Music app sends a track, wallpaper app stays on "Waiting for a track" | The music app sent an implicit broadcast. Add `setPackage("com.example.wallpaper")` or use an explicit component. Also check that the extras are named exactly `url` and `cover` and are strings. |
-| Status says "Preparing the update" and never finishes | WorkManager is blocked by battery optimization or vendor background limits. Open the app once, disable battery optimization for the wallpaper app, allow autostart/background activity if the phone has that setting, and send the track again. |
-| Status shows a cover download error | The cover URL returned an error, timed out, was too large, was not HTTP(S), or did not decode as an image. The previous wallpaper is still active. |
-| Status says the video failed and the cover shows | The video URL returned an error, was not a direct video file, was too large, or failed format validation. Check the URL in a browser on the phone. |
-| Video file was valid but the wallpaper shows the cover | ExoPlayer could not decode it on this phone. Try an H.264 MP4 with a normal phone aspect ratio. Check `adb logcat -s VideoWallpaper` for the playback error. |
-| Works on the home screen, not on the lock screen | The phone or launcher does not allow third-party live wallpapers on the lock screen, or the lock screen was not set to Home and lock screen. No third-party app can force this on every phone. |
-| UI shows an old cover after a track change | Pull the app to the foreground again or reopen it. The running wallpaper updates separately from the app screen. |
-| Button says no wallpaper picker opened | The phone hides the standard live wallpaper chooser. Open the phone's wallpaper settings and choose Live Wallpaper > Music Video Wallpaper. |
+| Permission row is red | Both apps are not signed with the same key, BitChord does not declare the permission, or this app needs reinstalling after BitChord. Compare certificate SHA-256 values. |
+| Install fails with `INSTALL_FAILED_DUPLICATE_PERMISSION` | Both apps declare `com.example.permission.TRACK`. Remove the `<permission>` block from one app and keep it in the other. |
+| BitChord sends a track, app stays on "Waiting" | BitChord sent an implicit broadcast. Add `setPackage("com.example.wallpaper")` or use an explicit component. Check that extras are strings named `url` and `cover`. |
+| Status says "Preparing the update" and never finishes | WorkManager is blocked by battery optimization or vendor limits. Disable battery optimization for this app, allow background activity, and send the track again. |
+| Diagnostics says cover download failed | The cover URL is not HTTPS, returned an error, timed out, was too large, or did not decode as an image. The previous wallpaper was kept. |
+| Video fails and cover shows | The video URL is not HTTPS, returned an error, was not a direct video file, was too large, failed format validation, or ExoPlayer could not decode it. Read **Last error** in diagnostics. |
+| Cover does not appear after a video error | Check that the GPU supports OpenGL ES 2. Report the **Last error** text. |
+| Works on home screen, not on lock screen | The phone or launcher does not allow third-party lock-screen live wallpapers, or lock screen was not set to Home and lock screen. No app can force this on every phone. |
+| Button says no wallpaper picker opened | The phone hides the standard live wallpaper chooser. Open the phone wallpaper settings and choose Live Wallpaper > Music Video Wallpaper. |
 
-Useful logs:
-
-```bash
-adb logcat -s VideoWallpaper TrackReceiver TrackUpdateScheduler
-```
+Debug logs (optional): `adb logcat -s VideoWallpaper GlWallpaperRenderer TrackReceiver TrackUpdateScheduler`
 
 ## Known limits
 
-- The project was compiled and unit-tested in a Linux environment. It was not installed on a physical phone or emulator in that environment, so live wallpaper playback, picker behavior, and lock-screen behavior still need a check on the target phone.
-- Lock-screen live wallpaper support is controlled by the phone software. The app supports every host that binds to it as a normal `WallpaperService`.
+- The project was compiled and unit-tested in a Linux environment, not installed on a physical phone or emulator. Live wallpaper playback, the OpenGL cover fallback, picker behavior and lock-screen behavior still need a check on the phone.
+- The phone model and Android version were not given. Lock-screen behavior depends on your phone.
 - A video cached for a URL is reused for that URL. If the same URL later serves different content, clear the app cache or use a new URL.

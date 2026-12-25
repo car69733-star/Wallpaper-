@@ -23,12 +23,15 @@ import com.example.wallpaper.data.SyncState
 import com.example.wallpaper.data.TrackStateStore
 import com.example.wallpaper.databinding.ActivityMainBinding
 import com.example.wallpaper.track.TrackContract
+import com.example.wallpaper.track.TrackUpdateScheduler
 import com.example.wallpaper.util.CoverBitmapLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -68,6 +71,7 @@ class MainActivity : ComponentActivity() {
         }
 
         binding.openPickerButton.setOnClickListener { openWallpaperPicker() }
+        binding.testVideoButton.setOnClickListener { queueTestVideo() }
     }
 
     override fun onStart() {
@@ -152,7 +156,39 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        refreshDiagnostics(state)
         loadPreview(state.coverPath)
+    }
+
+    private fun refreshDiagnostics(state: com.example.wallpaper.data.TrackState) {
+        val none = getString(R.string.none)
+
+        val videoUrl = state.broadcastVideoUrl.ifBlank { state.videoUrl }.ifBlank { none }
+        val coverUrl = state.broadcastCoverUrl.ifBlank { state.coverUrl }.ifBlank { none }
+        val playerState = state.playerState.ifBlank { getString(R.string.player_waiting) }
+        val lastError = state.playerError.ifBlank {
+            if (state.syncState == SyncState.ERROR) state.syncMessage else ""
+        }.ifBlank { none }
+
+        binding.diagnosticsText.text = listOf(
+            getString(R.string.diag_last_broadcast, formatTime(state.lastBroadcastAt)),
+            getString(R.string.diag_video_url, videoUrl),
+            getString(R.string.diag_cover_url, coverUrl),
+            getString(R.string.diag_player_state, playerState),
+            getString(R.string.diag_last_error, lastError),
+        ).joinToString("\n")
+    }
+
+    private fun formatTime(timeMs: Long): String {
+        if (timeMs <= 0L) return getString(R.string.never)
+        val relative = DateUtils.getRelativeTimeSpanString(
+            timeMs,
+            System.currentTimeMillis(),
+            DateUtils.MINUTE_IN_MILLIS,
+        ).toString()
+        val exact = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
+            .format(Date(timeMs))
+        return "$relative ($exact)"
     }
 
     private fun defaultMessage(state: SyncState): String = getString(
@@ -203,6 +239,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun queueTestVideo() {
+        val queued = TrackUpdateScheduler.enqueue(
+            context = this,
+            url = TEST_VIDEO_URL,
+            cover = TEST_COVER_URL,
+            isBroadcast = false,
+        )
+        val message = if (queued) R.string.test_video_queued else R.string.status_enqueue_failed
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     private fun openWallpaperPicker() {
         // Opens the system list of live wallpapers.
         val chooser = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
@@ -233,5 +280,11 @@ class MainActivity : ComponentActivity() {
         const val PREVIEW_WIDTH = 1080
         const val PREVIEW_HEIGHT = 660
         const val WALLPAPER_SERVICE_CLASS = "com.example.wallpaper.wallpaper.VideoWallpaperService"
+
+        // Public HTTPS sample video (H.264 MP4) and cover image. Checked on 2026-12-25.
+        const val TEST_VIDEO_URL =
+            "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4"
+        const val TEST_COVER_URL =
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/1280px-Big_buck_bunny_poster_big.jpg"
     }
 }

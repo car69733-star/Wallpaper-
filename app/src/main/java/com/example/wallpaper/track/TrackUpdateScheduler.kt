@@ -11,7 +11,7 @@ import com.example.wallpaper.R
 import com.example.wallpaper.data.TrackStateStore
 import java.util.UUID
 
-/** Queues a track download. A newer broadcast replaces an older download. */
+/** Queues a track download. A newer request replaces an older download. */
 object TrackUpdateScheduler {
     private const val TAG = "TrackUpdateScheduler"
 
@@ -20,10 +20,21 @@ object TrackUpdateScheduler {
     const val KEY_COVER = "cover"
     const val KEY_REQUEST_ID = "request_id"
 
-    fun enqueue(context: Context, url: String, cover: String): Boolean {
+    fun enqueue(
+        context: Context,
+        url: String,
+        cover: String,
+        isBroadcast: Boolean = true,
+    ): Boolean {
         val store = TrackStateStore(context)
         val requestId = UUID.randomUUID().toString()
-        store.markPending(requestId, context.getString(R.string.status_pending_message))
+        store.markPending(
+            requestId = requestId,
+            url = url,
+            cover = cover,
+            message = context.getString(R.string.status_pending_message),
+            isBroadcast = isBroadcast,
+        )
 
         return try {
             val request = OneTimeWorkRequestBuilder<TrackUpdateWorker>()
